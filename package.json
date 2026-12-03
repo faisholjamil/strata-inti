@@ -1,0 +1,16 @@
+{
+  "name": "strata-inti",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Skema bersama `inti` Strata Suite: katalog barang 3 lapis (generik, produk bermerek, catatan harga).",
+  "scripts": {
+    "test": "vitest run",
+    "buat-standar": "node tools/buat-standar.mjs",
+    "periksa": "node tools/buat-standar.mjs --cek && vitest run"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
+    "vitest": "^5.1.2"
+  }
+}
