@@ -5,46 +5,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PGlite } from '@electric-sql/pglite'
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
-
-const TIRUAN_SUPABASE = `
-create role anon nologin; create role authenticated nologin;
-create schema auth;
-create table auth.users (id uuid primary key);
-create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
-create publication supabase_realtime;
-`
-const TIRUAN_VENDOR = `
-create schema vendor;
-create table vendor.anggota (org_id uuid, user_id uuid, peran text, primary key (org_id, user_id));
-`
-const U1 = '11111111-1111-1111-1111-111111111111' // pemilik org A
-const U2 = '22222222-2222-2222-2222-222222222222' // anggota org A
-const U3 = '33333333-3333-3333-3333-333333333333' // pemilik org B
-const ORG_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
-const ORG_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
-
-const MIGRASI = readdirSync('supabase/migrations').filter((f) => f.endsWith('.sql')).sort()
-const sql = (f: string) => readFileSync('supabase/migrations/' + f, 'utf8')
-const padanan = JSON.parse(readFileSync('data/padanan-kode.json', 'utf8')).padanan as { lama: string; baru: string }[]
-const standar = JSON.parse(readFileSync('data/sumber-daya-strata.json', 'utf8')).sumberDaya as { kode: string }[]
-
-type Baris = Record<string, unknown>
-async function sebagai(db: PGlite, user: string | null, q: string, param: unknown[] = []): Promise<Baris[]> {
-  await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${user ?? ''}', false);`)
-  if (user) await db.exec('set role authenticated')
-  try { return (await db.query(q, param)).rows as Baris[] } finally { await db.exec('reset role') }
-}
-async function kirim(db: PGlite, user: string, org: string, baris: unknown[]) {
-  const r = await sebagai(db, user, `select inti.kirim_katalog($1, $2::jsonb) as h`, [org, JSON.stringify(baris)])
-  return r[0].h as { tabel: string; id: string; ok: boolean; diterapkan?: boolean; kode?: string; pesan?: string }[]
-}
-const harga = (id: string, isi: Record<string, unknown>, diubah = 10, dihapus_pada: number | null = null) => ({
-  tabel: 'harga', id, diubah, dihapus_pada,
-  isi: { kode_kab: '33.19', tanggal: '2026-12-01', harga: 70000, satuan_jual: 'zak', isi: 1, sumber: 'nota', vendor_label: 'TB Maju', ...isi },
-})
-const baru = (lama: string) => padanan.find((p) => p.lama === lama)!.baru
+import { readFileSync } from 'node:fs'
+import { MIGRASI, ORG_A, ORG_B, TIRUAN_SUPABASE, TIRUAN_VENDOR, U1, U2, U3, baru, harga, kirim, padanan, sebagai, sql, standar } from './bantu'
 
 describe('berkas padanan kode', () => {
   it('lengkap, unik, berbentuk golongan + 5 angka, dan terkunci', () => {
@@ -62,6 +24,13 @@ describe('berkas padanan kode', () => {
 })
 
 describe('urutan migrasi', () => {
+  it('0003 berhenti dengan pesan jelas bila 0001 belum dijalankan', async () => {
+    const db = new PGlite()
+    await db.exec(TIRUAN_SUPABASE)
+    await expect(db.exec(sql('0003_inti_perbaikan_k1k2.sql'))).rejects.toThrow('Jalankan 0001_inti_katalog.sql')
+    await db.close()
+  })
+
   it('0002 berhenti dengan pesan jelas bila 0001 belum dijalankan', async () => {
     const db = new PGlite()
     await db.exec(TIRUAN_SUPABASE)
@@ -91,13 +60,13 @@ describe('skema inti', () => {
   }, 60000)
   afterAll(async () => { await db.close() })
 
-  it('isi standar sesuai padanan, satuan dirapikan, siap() = 1', async () => {
+  it('isi standar sesuai padanan, satuan dirapikan, siap() = 2', async () => {
     const r = await sebagai(db, U1, `select count(*)::int as n, count(distinct kode)::int as k from inti.generik where org_id is null`)
     expect(r[0]).toEqual({ n: 2686, k: 2686 })
     const t = await sebagai(db, U1, `select id, kode, kode_lama, golongan, uraian, satuan from inti.generik where kode_lama = 'T.001'`)
     expect(t[0]).toEqual({ id: baru('T.001'), kode: baru('T.001'), kode_lama: 'T.001', golongan: 'tenaga', uraian: 'Pekerja', satuan: 'OH' })
     expect((await sebagai(db, U1, `select count(*)::int as n from inti.generik where satuan in ('nan', 'Jam')`))[0].n).toBe(0)
-    expect((await sebagai(db, U1, `select inti.siap() as s`))[0].s).toBe(1)
+    expect((await sebagai(db, U1, `select inti.siap() as s`))[0].s).toBe(2)
     expect((await sebagai(db, null, `select count(*)::int as n from inti.kode_terpakai`))[0].n).toBe(2686)
   })
 

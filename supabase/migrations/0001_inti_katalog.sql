@@ -359,6 +359,8 @@ end $$;
 
 -- ════════════ Tarik (untuk sinkron aplikasi) ════════════
 -- Mengembalikan perubahan sejak p_sejak: barang standar + data milik organisasi, urut server_waktu.
+-- Bentuk 5 parameter dari 0003 dibuang dulu agar 0001 tetap bisa diulang (jalankan ulang 0003 sesudahnya).
+drop function if exists inti.tarik_katalog(uuid, timestamptz, int, text, text);
 create or replace function inti.tarik_katalog(p_org uuid, p_sejak timestamptz default null, p_batas int default 1000)
 returns table (tabel text, id text, isi jsonb, diubah bigint, dihapus_pada bigint, server_waktu timestamptz)
 language plpgsql stable security definer set search_path = '' as $$
@@ -410,6 +412,9 @@ create or replace view inti.katalog_produk with (security_invoker = true) as
   from inti.produk p join inti.generik g on g.id = p.generik_id
   where p.dihapus_pada is null and g.dihapus_pada is null;
 
+-- View dan fungsi kontrak versi 2 (0003) dibuang dulu agar 0001 tetap bisa diulang (jalankan ulang 0003 sesudahnya).
+drop view if exists inti.catatan_harga;
+drop function if exists inti.harga_terkini(text, text[]);
 create or replace view inti.catatan_harga with (security_invoker = true) as
   select h.id, g.kode as kode_generik, g.kode_lama as kode_generik_lama, p.kode as kode_produk, p.merek,
     h.kode_kab, h.tanggal, h.harga, h.satuan_jual, h.isi,
